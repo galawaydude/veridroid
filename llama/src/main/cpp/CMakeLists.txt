@@ -13,11 +13,20 @@ if(EXISTS "${LLAMA_CPP_DIR}/CMakeLists.txt")
 
     add_library(veridroid_llama SHARED veridroid_llama.cpp)
     target_compile_definitions(veridroid_llama PRIVATE VERIDROID_HAS_LLAMA=1)
-    target_include_directories(veridroid_llama PRIVATE "${LLAMA_CPP_DIR}/include")
-    target_link_libraries(veridroid_llama PRIVATE llama log android)
+    target_include_directories(veridroid_llama PRIVATE
+        "${LLAMA_CPP_DIR}/include"
+        "${LLAMA_CPP_DIR}/ggml/include"
+    )
+    if(ANDROID)
+        target_link_libraries(veridroid_llama PRIVATE llama log android)
+    else()
+        target_link_libraries(veridroid_llama PRIVATE llama)
+    endif()
 else()
     message(WARNING "VeriDroid: llama.cpp submodule not found at ${LLAMA_CPP_DIR}. Building stub JNI library for M0 scripted mode.")
     add_library(veridroid_llama SHARED veridroid_llama.cpp)
     target_compile_definitions(veridroid_llama PRIVATE VERIDROID_HAS_LLAMA=0)
-    target_link_libraries(veridroid_llama PRIVATE log android)
+    if(ANDROID)
+        target_link_libraries(veridroid_llama PRIVATE log android)
+    endif()
 endif()

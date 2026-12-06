@@ -124,9 +124,8 @@ Java_dev_veridroid_llama_LlamaEngine_nativeLoadModel(
 
     std::string path = jstring_to_std(env, jModelPath);
     llama_model_params mparams = llama_model_default_params();
-    mparams.use_mmap = true;
-    mparams.use_mlock = false; // Keep pages evictable on Android!
-    mparams.n_gpu_layers = 0;  // CPU backend default per spec
+    mparams.load_mode = LLAMA_LOAD_MODE_MMAP; // Keep pages evictable on Android (never mlock)
+    mparams.n_gpu_layers = 0;                 // CPU backend default per spec
 
     session->model = llama_model_load_from_file(path.c_str(), mparams);
     if (!session->model) {
@@ -230,27 +229,29 @@ Java_dev_veridroid_llama_LlamaEngine_nativeComplete(
     llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(lcp), -1);
 
     // 2. Chunked cancellable prefill (64 tokens per batch -> <1s cancel responsiveness)
-    llama_batch batch = llama_batch_init(PREFILL_CHUNK_TOKENS, 0, 1);
+    llama_batch_ext * batch = llama_batch_ext_init(session->ctx);
+    if (!batch) {
+        return env->NewStringUTF("0|0|0|0|0|{\"t\":\"batch init failed\",\"a\":\"done\",\"ok\":false,\"msg\":\"llama_batch_ext_init failed\",\"risk\":\"low\"}");
+    }
+
     for (size_t pos = lcp; pos < tokens.size(); pos += PREFILL_CHUNK_TOKENS) {
         if (session->cancel_requested.load(std::memory_order_relaxed)) {
-            llama_batch_free(batch);
+            llama_batch_ext_free(batch);
             session->cached_tokens.assign(tokens.begin(), tokens.begin() + static_cast<ptrdiff_t>(pos));
             return env->NewStringUTF("0|0|0|0|0|{\"t\":\"cancelled\",\"a\":\"wait\",\"ms\":500,\"risk\":\"low\"}");
         }
         const size_t chunk_end = std::min(pos + PREFILL_CHUNK_TOKENS, tokens.size());
-        batch.n_tokens = 0;
+        llama_batch_ext_clear(batch);
         for (size_t i = pos; i < chunk_end; ++i) {
-            const int32_t idx = batch.n_tokens++;
-            batch.token[idx] = tokens[i];
-            batch.pos[idx] = static_cast<llama_pos>(i);
-            batch.n_seq_id[idx] = 1;
-            batch.seq_id[idx][0] = 0;
-            batch.logits[idx] = (i + 1 == tokens.size()) ? 1 : 0;
+            const int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[i]);
+            const llama_pos tok_pos = static_cast<llama_pos>(i);
+            llama_batch_ext_set_pos(batch, idx, &tok_pos);
+            llama_batch_ext_set_output_logits(batch, idx, (i + 1 == tokens.size()));
         }
-        if (llama_decode(session->ctx, batch) != 0) {
-            llama_batch_free(batch);
+        if (llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+            llama_batch_ext_free(batch);
             session->cached_tokens.clear();
-            return env->NewStringUTF("0|0|0|0|0|{\"t\":\"prefill failed\",\"a\":\"done\",\"ok\":false,\"msg\":\"llama_decode prefill error\",\"risk\":\"low\"}");
+            return env->NewStringUTF("0|0|0|0|0|{\"t\":\"prefill failed\",\"a\":\"done\",\"ok\":false,\"msg\":\"llama_process prefill error\",\"risk\":\"low\"}");
         }
     }
     const auto t_prefill_end = std::chrono::steady_clock::now();
@@ -295,20 +296,19 @@ Java_dev_veridroid_llama_LlamaEngine_nativeComplete(
             break;
         }
 
-        batch.n_tokens = 1;
-        batch.token[0] = tok;
-        batch.pos[0] = cur_pos++;
-        batch.n_seq_id[0] = 1;
-        batch.seq_id[0][0] = 0;
-        batch.logits[0] = 1;
-        if (llama_decode(session->ctx, batch) != 0) {
+        llama_batch_ext_clear(batch);
+        const int32_t idx = llama_batch_ext_add_token(batch, 0, tok);
+        llama_batch_ext_set_pos(batch, idx, &cur_pos);
+        llama_batch_ext_set_output_logits(batch, idx, true);
+        cur_pos++;
+        if (llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             break;
         }
     }
 
     const auto t_decode_end = std::chrono::steady_clock::now();
     llama_sampler_free(smpl);
-    llama_batch_free(batch);
+    llama_batch_ext_free(batch);
     session->cached_tokens = std::move(full_seq);
 
     const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t_prefill_end - t_prefill_start).count();
