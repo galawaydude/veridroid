@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  core-parity-and-jni:
+    name: Core Tests, Golden Parity & JNI Header Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with pinned llama.cpp submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Kotlin :core unit tests (14 tests)
+        run: ./gradlew :core:test -PincludeAndroid=false --no-daemon
+
+      - name: Run Python ML pipeline & cross-language golden parity tests
+        run: |
+          python3 -m py_compile ml/*.py ml/tests/*.py tools/bench_rebinding.py
+          python3 -m unittest discover -s ml/tests -v
+          bash -n tools/bench_on_device.sh
+          bash -n ml/export_gguf.sh
+
+      - name: Compile-check veridroid_llama.cpp against pinned llama.h (-Werror)
+        run: |
+          mkdir -p /tmp/ci-android-stub/android
+          printf '#pragma once\n#define ANDROID_LOG_INFO 4\n#define ANDROID_LOG_ERROR 6\nstatic inline int __android_log_print(int, const char*, const char*, ...) { return 0; }\n' > /tmp/ci-android-stub/android/log.h
+          g++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only \
+            -DVERIDROID_HAS_LLAMA=1 \
+            -I"${JAVA_HOME}/include" \
+            -I"${JAVA_HOME}/include/linux" \
+            -I/tmp/ci-android-stub \
+            -Illama/src/main/cpp/llama.cpp/include \
+            -Illama/src/main/cpp/llama.cpp/ggml/include \
+            llama/src/main/cpp/veridroid_llama.cpp
+
+  android-debug-apks:
+    name: Build Android Debug APKs (:app + :rebinding-test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK (API 36, Build-Tools 37.0.0)
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 36 platform & build-tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;37.0.0"
+
+      - name: Assemble debug APKs
+        run: ./gradlew :app:assembleDebug :rebinding-test:assembleDebug -PincludeAndroid=true -PbuildNativeLlama=false --no-daemon
