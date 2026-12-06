@@ -67,13 +67,11 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Setup Android SDK (API 36, Build-Tools 37.0.0)
-        uses: android-actions/setup-android@v3
-
       - name: Install Android 36 platform & build-tools
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;37.0.0"
+          SDKMGR="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" "platforms;android-36" "build-tools;37.0.0"
 
       - name: Assemble debug APKs
         run: ./gradlew :app:assembleDebug :rebinding-test:assembleDebug -PincludeAndroid=true -PbuildNativeLlama=false --no-daemon
