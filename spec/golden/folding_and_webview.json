@@ -1,0 +1,80 @@
+{
+  "name": "folding_and_webview",
+  "window": {
+    "packageName": "com.example.shop",
+    "windowTitle": "Checkout \"Fast\"",
+    "windowId": 99,
+    "windowType": "APPLICATION",
+    "keyboardShown": false,
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "root": {
+      "className": "android.widget.FrameLayout",
+      "bounds": [0, 0, 1080, 2400],
+      "visibleToUser": true,
+      "children": [
+        {
+          "className": "android.widget.LinearLayout",
+          "bounds": [40, 100, 1040, 280],
+          "visibleToUser": true,
+          "clickable": true,
+          "children": [
+            {
+              "className": "android.widget.TextView",
+              "text": "Express Shipping",
+              "bounds": [60, 120, 600, 180],
+              "visibleToUser": true
+            },
+            {
+              "className": "android.widget.TextView",
+              "text": "$12.00 tomorrow",
+              "bounds": [60, 190, 600, 250],
+              "visibleToUser": true
+            }
+          ]
+        },
+        {
+          "className": "android.widget.Switch",
+          "text": "Save card",
+          "bounds": [40, 300, 1040, 420],
+          "visibleToUser": true,
+          "clickable": true,
+          "checkable": true,
+          "checked": true
+        },
+        {
+          "className": "android.webkit.WebView",
+          "bounds": [0, 440, 1080, 1800],
+          "visibleToUser": true,
+          "children": [
+            {
+              "className": "android.widget.TextView",
+              "text": "Promo banner",
+              "bounds": [40, 460, 500, 540],
+              "visibleToUser": true
+            },
+            {
+              "className": "android.widget.Button",
+              "text": "Pay $49.99 Now",
+              "bounds": [40, 580, 1040, 700],
+              "visibleToUser": true,
+              "clickable": true
+            }
+          ]
+        },
+        {
+          "className": "android.widget.Button",
+          "text": "Offscreen Ghost",
+          "bounds": [1200, 2500, 1500, 2700],
+          "visibleToUser": true,
+          "clickable": true
+        }
+      ]
+    }
+  },
+  "expectedScreen": "<screen pkg=com.example.shop win=\"Checkout 'Fast'\" kb=hidden>\n1 btn \"Express Shipping · $12.00 tomorrow\"\n2 switch \"Save card\" checked\n3 text \"Promo banner\" untrusted\n4 btn \"Pay $49.99 Now\" untrusted\n</screen>",
+  "expectedClickableIds": [1, 2, 4],
+  "expectedEditableIds": [],
+  "expectedScrollableIds": [],
+  "expectedPayRiskTier": 2
+}

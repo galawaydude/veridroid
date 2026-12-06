@@ -1,0 +1,40 @@
+# Gradle & Android
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+captures/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Native / CMake
+.cxx/
+**/.cxx/
+*.so
+
+# Models & datasets (never commit weights or third-party screenshots)
+*.gguf
+*.bin
+*.safetensors
+*.imatrix
+*.tfrecord*
+data/
+models/
+out/
+merged/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# OS
+.DS_Store
+Thumbs.db

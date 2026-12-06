@@ -1,0 +1,58 @@
+{
+  "name": "security_edge_cases",
+  "window": {
+    "packageName": "com.google.android.permissioncontroller",
+    "windowTitle": "Permissions",
+    "windowId": 77,
+    "windowType": "APPLICATION",
+    "keyboardShown": false,
+    "screenWidth": 1080,
+    "screenHeight": 2400,
+    "root": {
+      "className": "android.widget.LinearLayout",
+      "bounds": [40, 800, 1040, 1600],
+      "visibleToUser": true,
+      "children": [
+        {
+          "className": "android.widget.TextView",
+          "text": "Allow ExampleApp to access your contacts?",
+          "bounds": [80, 850, 1000, 960],
+          "visibleToUser": true
+        },
+        {
+          "className": "android.widget.EditText",
+          "text": "my-secret-pass-123",
+          "hintText": "Password",
+          "bounds": [80, 1000, 1000, 1120],
+          "visibleToUser": true,
+          "editable": true,
+          "clickable": true,
+          "password": true
+        },
+        {
+          "className": "android.widget.Button",
+          "text": "Allow",
+          "resourceId": "com.android.permissioncontroller:id/permission_allow_button",
+          "bounds": [80, 1180, 1000, 1300],
+          "visibleToUser": true,
+          "clickable": true,
+          "accessibilityDataSensitive": true
+        },
+        {
+          "className": "android.widget.Button",
+          "text": "Don't allow",
+          "resourceId": "com.android.permissioncontroller:id/permission_deny_button",
+          "bounds": [80, 1320, 1000, 1440],
+          "visibleToUser": true,
+          "clickable": true
+        }
+      ]
+    }
+  },
+  "expectedScreen": "<screen pkg=com.google.android.permissioncontroller win=\"Permissions\" kb=hidden>\n1 text \"Allow ExampleApp to access your contacts?\"\n2 edit \"[REDACTED]\" hint=\"Password\" password\n3 btn \"Allow\" sensitive\n4 btn \"Don't allow\"\n</screen>",
+  "expectedClickableIds": [2, 3, 4],
+  "expectedEditableIds": [2],
+  "expectedScrollableIds": [],
+  "expectedAllowRiskTier": 3,
+  "expectedPasswordRiskTier": 3
+}
