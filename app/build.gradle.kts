@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "dev.veridroid.app"
     compileSdk = 36
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "dev.veridroid.app"
