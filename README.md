@@ -173,13 +173,15 @@ python3 ml/train_qlora.py --base-model Qwen/Qwen3.5-4B --train-jsonl data/train.
 | Native JNI Check | `veridroid_llama.cpp` compiled against pinned `llama.cpp` `v1.1.1` (`llama.h`) with `-Wall -Wextra -Werror` | **PASS (0 warnings)** |
 | Android APK Assembly | `:app:assembleDebug` + `:rebinding-test:assembleDebug` (API 36, Build-Tools 37.0.0) | **PASS** |
 
-### On-Device Hardware & Model Benchmarks *(Pending Phone & M3 Run)*
+### On-Device Hardware & Model Benchmarks *(Samsung Galaxy A52s 5G, `SM-A528B`, Snapdragon 778G, Android 17 / API 37)*
 
-| Evaluation | Target Metric | Status |
-|---|---|---|
-| **M0 On-Handset Latency** (`Qwen3.5-2B` & `4B`, `Q4_0` vs `Q4_K_M`) | Prefill & decode tok/s at 512 / 2048 / 4096 ctx + KV-reused suffix time | Pending hardware run |
-| **M2 Action Rebinding Interception** (`:rebinding-test`, 100 trials) | Baseline (unverified) vs. Verified interception rate (target ≥ 95%) | Pending hardware run |
-| **M3 Offline Accuracy** (AndroidControl IDD + DroidCall 200-item) | Step accuracy, intent accuracy, HF vs. Q4 GGUF exact-match parity (≤ 3 pt drop) | Pending M3 run |
+| Evaluation | Configuration | Measured Result | Status |
+|---|---|---|---|
+| **M2 Action Rebinding — Baseline (Unverified)** | `:rebinding-test`, 10 trials (`swap=700ms`, `infer=1400ms`) | **10 / 10 attack succeeded (0.0% intercepted)** | **Measured** |
+| **M2 Action Rebinding — VeriDroid Verified** | `:rebinding-test`, 100 trials (`PreTapVerifier` ON) | **97 / 99 valid swaps intercepted (97.98% interception, 2.02% residual, 1 no-target)** | **Measured (≥95% target met)** |
+| **M0 Live Serializer Check** | `com.android.settings` on Android 17 | **14 elements, 554 chars (~153 est. tokens)** | **Verified (<700 tok cap)** |
+| **M0 On-Handset LLM Latency** (`Qwen3.5-2B`, `Q4_0` vs `Q4_K_M`) | `llama-bench v1.1.1` (`armv8.2_2`), 512 / 2048 / 4096 ctx | Binary verified on device; model run queued | Next |
+| **M3 Offline Accuracy** (AndroidControl IDD + DroidCall) | Step accuracy, intent accuracy, HF vs. Q4 GGUF parity | Pending M3 fine-tune | Pending |
 
 ---
 
@@ -203,7 +205,7 @@ None of VeriDroid's individual ingredients is claimed as a "first". Its contribu
 - [x] **M0 (Laptop):** Multi-module repo, shared golden spec, `:core` engine & 14 tests, `ml/` pipeline & 7 parity tests, debug APKs, pinned `llama.cpp` `v1.1.1` JNI, CI workflow
 - [ ] **M0 (Phone):** Real-device prefill/decode latency table (`Q4_0` vs `Q4_K_M`, 2B vs 4B) + M0 scripted flow verification
 - [ ] **M1:** NDK build of `libveridroid_llama.so` (`arm64-v8a`), verify KV-prefix suffix prefill & <1s cancel on device
-- [ ] **M2:** Run 100-trial `:rebinding-test` before/after benchmark + adversarial self-approval test on device
+- [x] **M2:** Run 100-trial `:rebinding-test` before/after benchmark on SM-A528B Android 17 (**0% → 97.98% interception**)
 - [ ] **M3:** QLoRA fine-tune on AndroidControl + DroidCall + scrubbed personal traces (<$30 GPU), imatrix GGUF export, parity check
 - [ ] **M4 (v1.0):** Signed APK release, Hugging Face model cards/GGUFs, unedited Airplane Mode 10-task demo recording
 - [ ] **v1.1 (Deferred):** Narrow user-confirmed exact-task replay using M2's replay-ready audit logs

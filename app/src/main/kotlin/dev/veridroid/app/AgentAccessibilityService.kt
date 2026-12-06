@@ -2,6 +2,8 @@ package dev.veridroid.app
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.content.IntentFilter
 import android.graphics.Path
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -20,6 +22,10 @@ import dev.veridroid.core.SerializedScreen
 import dev.veridroid.core.TaskContext
 import dev.veridroid.core.WindowMeta
 import dev.veridroid.core.WindowType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
@@ -33,8 +39,10 @@ class AgentAccessibilityService : AccessibilityService(), AgentDeviceBridge {
 
     private val epochCounter = AtomicLong(0L)
     private val treeBridge = NodeTreeBridge()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var overlayController: OverlayController
     private lateinit var intentDispatcher: IntentDispatcher
+    private var debugBenchReceiver: DebugBenchReceiver? = null
 
     @Volatile
     var activeController: AgentController? = null
@@ -49,10 +57,22 @@ class AgentAccessibilityService : AccessibilityService(), AgentDeviceBridge {
         super.onServiceConnected()
         overlayController = OverlayController(this)
         intentDispatcher = IntentDispatcher(this)
+        if (BuildConfig.DEBUG) {
+            val receiver = DebugBenchReceiver(this, serviceScope)
+            val filter = IntentFilter().apply {
+                addAction(DebugBenchReceiver.ACTION_BENCH_SERIALIZE)
+                addAction(DebugBenchReceiver.ACTION_BENCH_REBINDING)
+            }
+            registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            debugBenchReceiver = receiver
+        }
         instance = this
     }
 
     override fun onDestroy() {
+        debugBenchReceiver?.let { runCatching { unregisterReceiver(it) } }
+        debugBenchReceiver = null
+        serviceScope.cancel()
         if (::overlayController.isInitialized) {
             overlayController.clearHud()
             overlayController.dismissApproval()
