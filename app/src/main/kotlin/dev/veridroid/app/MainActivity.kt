@@ -1,0 +1,197 @@
+package dev.veridroid.app
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import dev.veridroid.core.AgentController
+import dev.veridroid.core.IntentCatalog
+import dev.veridroid.core.TaskContext
+import dev.veridroid.llama.LlamaEngine
+import dev.veridroid.llama.ScriptedMockInferenceClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
+
+/**
+ * Sideload-first launcher UI with:
+ *  - Restricted-Settings + Accessibility + dontkillmyapp.com onboarding checklist
+ *  - Local GGUF discovery in `filesDir/models/`
+ *  - Task runner (real LlamaEngine when a .gguf is present, or M0 scripted dry-run)
+ */
+class MainActivity : Activity() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var statusView: TextView
+    private lateinit var logView: TextView
+    private lateinit var taskInput: EditText
+    private var llamaEngine: LlamaEngine? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 48, 40, 48)
+        }
+
+        val title = TextView(this).apply {
+            text = "VeriDroid — Offline Verified Phone Agent"
+            textSize = 20f
+            setPadding(0, 0, 0, 16)
+        }
+        statusView = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, 0, 0, 20)
+        }
+
+        val onboardingBtn = Button(this).apply {
+            text = "1. Open Accessibility Settings (Allow Restricted Settings first)"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
+        val batteryBtn = Button(this).apply {
+            text = "2. OEM Battery Survival Guide (dontkillmyapp.com)"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dontkillmyapp.com/")))
+            }
+        }
+
+        taskInput = EditText(this).apply {
+            hint = "Task (e.g., Set an alarm for 7:30 labeled Gym)"
+            setPadding(16, 24, 16, 24)
+        }
+
+        val runBtn = Button(this).apply {
+            text = "Run Offline Task"
+            setOnClickListener { launchTask(useScriptedM0 = false) }
+        }
+        val m0Btn = Button(this).apply {
+            text = "Run M0 Scripted Pipeline Check (No Model)"
+            setOnClickListener { launchTask(useScriptedM0 = true) }
+        }
+        val stopBtn = Button(this).apply {
+            text = "Emergency Stop"
+            setOnClickListener {
+                AgentAccessibilityService.instance?.activeController?.pause("ui_stop_button")
+                stopService(Intent(this@MainActivity, AgentForegroundService::class.java))
+                appendLog("Paused by user.")
+            }
+        }
+
+        logView = TextView(this).apply {
+            textSize = 12f
+            setPadding(0, 20, 0, 0)
+            text = "Audit log ready.\n"
+        }
+
+        root.addView(title)
+        root.addView(statusView)
+        root.addView(onboardingBtn)
+        root.addView(batteryBtn)
+        root.addView(taskInput)
+        root.addView(runBtn)
+        root.addView(m0Btn)
+        root.addView(stopBtn)
+        root.addView(logView)
+
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+    }
+
+    private fun refreshStatus() {
+        val svcConnected = AgentAccessibilityService.instance != null
+        val models = findLocalModels()
+        statusView.text = buildString {
+            appendLine("Accessibility Service: ${if (svcConnected) "CONNECTED" else "NOT ENABLED"}")
+            appendLine("Local GGUF Models (${File(filesDir, "models").absolutePath}): ${if (models.isEmpty()) "None found" else models.joinToString { it.name }}")
+            appendLine("Note: Sideloaded apps on Android 13+ require App Info -> Allow restricted settings before enabling Accessibility.")
+        }
+    }
+
+    private fun findLocalModels(): List<File> =
+        File(filesDir, "models").listFiles { f -> f.extension.equals("gguf", ignoreCase = true) }?.toList()
+            ?: emptyList()
+
+    private fun launchTask(useScriptedM0: Boolean) {
+        val svc = AgentAccessibilityService.instance
+        if (svc == null) {
+            appendLog("Enable VeriDroid Accessibility Service first.")
+            return
+        }
+        val goal = taskInput.text.toString().trim().ifEmpty { "Set an alarm for 7:30 labeled Gym" }
+
+        val client = if (useScriptedM0) {
+            ScriptedMockInferenceClient(
+                listOf(
+                    """{"t":"alarm is a standard intent","a":"intent","fn":"set_alarm","args":{"hour":7,"minute":30,"label":"Gym"},"risk":"low"}""",
+                    """{"t":"alarm intent launched","a":"done","ok":true,"msg":"Alarm composer opened","risk":"low"}"""
+                )
+            )
+        } else {
+            val modelFile = findLocalModels().firstOrNull()
+            if (modelFile == null) {
+                appendLog("No .gguf file in ${File(filesDir, "models").absolutePath}. Push a Qwen3.5-2B/4B GGUF or run M0 Scripted Check.")
+                return
+            }
+            val engine = llamaEngine ?: LlamaEngine().also { llamaEngine = it }
+            if (!engine.isLoaded) {
+                engine.loadModel(
+                    modelPath = modelFile.absolutePath,
+                    contextSize = 4096,
+                    threads = AgentForegroundService.recommendedThreads
+                )
+            }
+            engine
+        }
+
+        startForegroundService(Intent(this, AgentForegroundService::class.java))
+
+        val task = TaskContext(
+            taskId = UUID.randomUUID().toString().take(8),
+            userGoal = goal,
+            plan = "intent-first with verified GUI fallback",
+            allowedPackages = IntentCatalog.defaultAppAliases.values.flatten().toSet(),
+            allowedAppAliases = IntentCatalog.defaultAppAliases.keys
+        )
+        val controller = AgentController(inference = client, device = svc)
+        svc.activeController = controller
+        svc.activeTask = task
+
+        appendLog("Starting task [${task.taskId}]: $goal")
+        scope.launch(Dispatchers.Default) {
+            val audit = controller.runTask(task)
+            runOnUiThread {
+                for (entry in audit) {
+                    appendLog("Step ${entry.stepIndex}: ${entry.actionSummary} -> ${entry.resultTag} (tier=${entry.riskTier}, prefill=${entry.prefillMs}ms, decode=${entry.decodeMs}ms)")
+                }
+                stopService(Intent(this@MainActivity, AgentForegroundService::class.java))
+            }
+        }
+    }
+
+    private fun appendLog(msg: String) {
+        logView.append("$msg\n")
+    }
+
+    override fun onDestroy() {
+        llamaEngine?.close()
+        scope.cancel()
+        super.onDestroy()
+    }
+}

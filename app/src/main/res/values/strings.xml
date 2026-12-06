@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VeriDroid</string>
+    <string name="a11y_service_label">VeriDroid Offline Agent</string>
+    <string name="a11y_service_description">Reads the active screen locally for offline intent+GUI automation and re-verifies every control before acting. No cloud APIs; never acts on passwords or permission dialogs.</string>
+</resources>
