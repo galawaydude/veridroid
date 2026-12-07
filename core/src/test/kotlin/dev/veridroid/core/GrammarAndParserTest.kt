@@ -71,6 +71,12 @@ class GrammarAndParserTest {
         // Allowed apps and bounded text present
         assertTrue(gbnf.contains("""app      ::= "\"clock\"" | "\"messages\"""""))
         assertTrue(gbnf.contains("[^\"\\\\\\n\\r]{0,120}"))
+
+        // Regression test: llama.cpp GBNF rule names forbid underscores (only [a-zA-Z0-9-])
+        for (line in gbnf.lines()) {
+            val lhs = line.substringBefore("::=").trim()
+            assertFalse("GBNF rule name '$lhs' must not contain underscore", lhs.contains("_"))
+        }
     }
 
     @Test

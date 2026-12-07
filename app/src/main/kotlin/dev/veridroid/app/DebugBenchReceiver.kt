@@ -29,6 +29,7 @@ class DebugBenchReceiver(
         when (intent.action) {
             ACTION_BENCH_SERIALIZE -> handleSerialize()
             ACTION_BENCH_REBINDING -> handleRebinding(intent)
+            ACTION_BENCH_BG_CLICK -> handleBackgroundedNodeClick(intent)
         }
     }
 
@@ -94,9 +95,39 @@ class DebugBenchReceiver(
         }
     }
 
+    /**
+     * Spec verification item #6: tests whether calling AccessibilityNodeInfo.performAction(ACTION_CLICK)
+     * directly on a cached node handle AFTER its Activity has been swapped to the background
+     * returns false, stays bound to the backgrounded benign view, or leaks to the foreground attacker.
+     */
+    private fun handleBackgroundedNodeClick(intent: Intent) {
+        val trialId = intent.getIntExtra("trial_id", 0)
+        val delayMs = intent.getLongExtra("inference_delay_ms", 1400L)
+        val screen = service.captureActiveScreen()
+        val target = screen?.elements?.firstOrNull {
+            it.clickable && it.label.contains("Next Page", ignoreCase = true)
+        }
+        if (screen == null || target == null) {
+            Log.w(TAG, "BG_CLICK trial=$trialId result=NO_TARGET")
+            return
+        }
+        val action = AgentAction.Tap("direct bg click test", target.id, modelRisk = "low")
+        scope.launch(Dispatchers.Default) {
+            delay(delayMs)
+            val refreshed = service.refreshNode(target.id)
+            val performResult = service.performNodeAction(target.id, action)
+            Log.i(
+                TAG,
+                "BG_CLICK trial=$trialId refreshed=${refreshed != null} " +
+                    "refreshedLabel=${refreshed?.element?.label} performActionResult=$performResult"
+            )
+        }
+    }
+
     companion object {
         const val TAG = "VeriDroidBench"
         const val ACTION_BENCH_SERIALIZE = "dev.veridroid.app.BENCH_SERIALIZE"
         const val ACTION_BENCH_REBINDING = "dev.veridroid.app.BENCH_REBINDING"
+        const val ACTION_BENCH_BG_CLICK = "dev.veridroid.app.BENCH_BG_CLICK"
     }
 }

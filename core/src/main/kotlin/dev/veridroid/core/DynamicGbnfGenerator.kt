@@ -71,10 +71,10 @@ object DynamicGbnfGenerator {
         sb.appendLine("""done     ::= "\"done\",\"ok\":" bool ",\"msg\":\"" txt "\"" """)
 
         if (allowedIntents.isNotEmpty()) {
-            val ruleNames = allowedIntents.map { "fn_${it.name.replace("_", "")}" }
+            val ruleNames = allowedIntents.map { "fn-${it.name.replace("_", "-")}" }
             sb.appendLine("""intent   ::= "\"intent\",\"fn\":" (${ruleNames.joinToString(" | ")})""")
             for (fn in allowedIntents) {
-                val rName = "fn_${fn.name.replace("_", "")}"
+                val rName = "fn-${fn.name.replace("_", "-")}"
                 val argsRule = buildIntentArgsGrammar(fn)
                 sb.appendLine("""$rName ::= "\"${fn.name}\",\"args\":{" $argsRule "}" """)
             }

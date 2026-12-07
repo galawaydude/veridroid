@@ -62,6 +62,7 @@ class AgentAccessibilityService : AccessibilityService(), AgentDeviceBridge {
             val filter = IntentFilter().apply {
                 addAction(DebugBenchReceiver.ACTION_BENCH_SERIALIZE)
                 addAction(DebugBenchReceiver.ACTION_BENCH_REBINDING)
+                addAction(DebugBenchReceiver.ACTION_BENCH_BG_CLICK)
             }
             registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
             debugBenchReceiver = receiver
