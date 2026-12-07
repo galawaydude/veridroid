@@ -5,13 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import dev.veridroid.core.AgentAction
+import dev.veridroid.core.AgentController
 import dev.veridroid.core.AgentState
+import dev.veridroid.core.IntentCatalog
 import dev.veridroid.core.PreTapVerifier
 import dev.veridroid.core.TaskContext
+import dev.veridroid.llama.LlamaEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * Debug-only ADB benchmark receiver registered ONLY when `BuildConfig.DEBUG == true`.
@@ -30,6 +34,7 @@ class DebugBenchReceiver(
             ACTION_BENCH_SERIALIZE -> handleSerialize()
             ACTION_BENCH_REBINDING -> handleRebinding(intent)
             ACTION_BENCH_BG_CLICK -> handleBackgroundedNodeClick(intent)
+            ACTION_BENCH_LIVE_TASK -> handleLiveTask(context, intent)
         }
     }
 
@@ -124,10 +129,67 @@ class DebugBenchReceiver(
         }
     }
 
+    /**
+     * M1 live on-device test: loads a GGUF from `filesDir/models/` into the embedded
+     * `LlamaEngine` JNI, runs AgentController with dynamic GBNF + KV-prefix reuse, and
+     * logs per-step prefill/decode timings and execution results.
+     */
+    private fun handleLiveTask(context: Context, intent: Intent) {
+        val goal = intent.getStringExtra("goal") ?: "Set an alarm for 7:30 labeled Gym"
+        val maxSteps = intent.getIntExtra("max_steps", 2)
+        val modelName = intent.getStringExtra("model") ?: "Qwen3.5-2B-Q4_0.gguf"
+        val modelFile = File(File(context.filesDir, "models"), modelName)
+        if (!modelFile.isFile) {
+            Log.e(TAG, "LIVE_TASK_ERROR missing_model=${modelFile.absolutePath}")
+            return
+        }
+
+        scope.launch(Dispatchers.Default) {
+            val engine = LlamaEngine(appendEmptyThinkBlock = true)
+            val tLoad0 = System.currentTimeMillis()
+            val loaded = engine.loadModel(
+                modelPath = modelFile.absolutePath,
+                nativeLibDir = context.applicationInfo.nativeLibraryDir,
+                contextSize = 4096,
+                threads = 4
+            )
+            val loadMs = System.currentTimeMillis() - tLoad0
+            Log.i(TAG, "LIVE_TASK_LOAD loaded=$loaded loadMs=$loadMs libDir=${context.applicationInfo.nativeLibraryDir}")
+            if (!loaded) return@launch
+
+            try {
+                val task = TaskContext(
+                    taskId = "m1-live",
+                    userGoal = goal,
+                    plan = "intent-first with verified GUI fallback",
+                    allowedPackages = IntentCatalog.defaultAppAliases.values.flatten().toSet(),
+                    allowedAppAliases = IntentCatalog.defaultAppAliases.keys,
+                    maxSteps = maxSteps
+                )
+                val controller = AgentController(inference = engine, device = service)
+                service.activeController = controller
+                service.activeTask = task
+                val audit = controller.runTask(task)
+                for (e in audit) {
+                    Log.i(
+                        TAG,
+                        "LIVE_TASK_STEP step=${e.stepIndex} action=${e.actionSummary} " +
+                            "result=${e.resultTag} tier=${e.riskTier} " +
+                            "prefillMs=${e.prefillMs} decodeMs=${e.decodeMs} pkg=${e.packageName}"
+                    )
+                }
+                Log.i(TAG, "LIVE_TASK_DONE steps=${audit.size}")
+            } finally {
+                engine.close()
+            }
+        }
+    }
+
     companion object {
         const val TAG = "VeriDroidBench"
         const val ACTION_BENCH_SERIALIZE = "dev.veridroid.app.BENCH_SERIALIZE"
         const val ACTION_BENCH_REBINDING = "dev.veridroid.app.BENCH_REBINDING"
         const val ACTION_BENCH_BG_CLICK = "dev.veridroid.app.BENCH_BG_CLICK"
+        const val ACTION_BENCH_LIVE_TASK = "dev.veridroid.app.BENCH_LIVE_TASK"
     }
 }

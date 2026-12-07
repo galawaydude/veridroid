@@ -45,6 +45,13 @@ android {
         compose = false
         buildConfig = true
     }
+
+    packaging {
+        jniLibs {
+            // Ensure libggml-cpu-android_*.so are extracted to nativeLibraryDir for GGML_BACKEND_DL
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {

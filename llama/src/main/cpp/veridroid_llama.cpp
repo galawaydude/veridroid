@@ -29,6 +29,7 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 #if VERIDROID_HAS_LLAMA
+#include "ggml-backend.h"
 #include "llama.h"
 #endif
 
@@ -109,6 +110,7 @@ Java_dev_veridroid_llama_LlamaEngine_nativeLoadModel(
     JNIEnv * env,
     jobject /* thiz */,
     jstring jModelPath,
+    jstring jNativeLibDir,
     jint nCtx,
     jint nThreads
 ) {
@@ -119,6 +121,13 @@ Java_dev_veridroid_llama_LlamaEngine_nativeLoadModel(
 #if VERIDROID_HAS_LLAMA
     static std::atomic<bool> backend_initialized{false};
     if (!backend_initialized.exchange(true)) {
+        std::string lib_dir = jstring_to_std(env, jNativeLibDir);
+        if (!lib_dir.empty()) {
+            ggml_backend_load_all_from_path(lib_dir.c_str());
+            LOGI("Loaded ggml backends from: %s", lib_dir.c_str());
+        } else {
+            ggml_backend_load_all();
+        }
         llama_backend_init();
     }
 

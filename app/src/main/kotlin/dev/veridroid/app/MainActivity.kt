@@ -153,6 +153,7 @@ class MainActivity : Activity() {
             if (!engine.isLoaded) {
                 engine.loadModel(
                     modelPath = modelFile.absolutePath,
+                    nativeLibDir = applicationInfo.nativeLibraryDir,
                     contextSize = 4096,
                     threads = AgentForegroundService.recommendedThreads
                 )

@@ -1,5 +1,6 @@
 package dev.veridroid.llama
 
+import dev.veridroid.core.AgentController
 import dev.veridroid.core.InferenceClient
 import dev.veridroid.core.InferenceOutput
 import kotlinx.coroutines.Dispatchers
@@ -7,9 +8,12 @@ import kotlinx.coroutines.withContext
 import java.io.Closeable
 
 /**
- * Kotlin coroutine wrapper over `libveridroid_llama.so` (custom llama.cpp JNI).
+ * Kotlin coroutine wrapper over `libveridroid_llama.so` (custom llama.cpp v1.1.1 JNI).
+ * Supports per-step GBNF constrained decoding, KV-prefix caching, and chunked cancellation.
  */
-class LlamaEngine : InferenceClient, Closeable {
+class LlamaEngine(
+    private val appendEmptyThinkBlock: Boolean = true
+) : InferenceClient, Closeable {
 
     @Volatile
     private var nativeHandle: Long = 0L
@@ -17,9 +21,14 @@ class LlamaEngine : InferenceClient, Closeable {
     val isLoaded: Boolean
         get() = nativeHandle != 0L
 
-    fun loadModel(modelPath: String, contextSize: Int = 4096, threads: Int = 4): Boolean {
+    fun loadModel(
+        modelPath: String,
+        nativeLibDir: String = "",
+        contextSize: Int = 4096,
+        threads: Int = 4
+    ): Boolean {
         close()
-        nativeHandle = nativeLoadModel(modelPath, contextSize, threads)
+        nativeHandle = nativeLoadModel(modelPath, nativeLibDir, contextSize, threads)
         return nativeHandle != 0L
     }
 
@@ -39,7 +48,8 @@ class LlamaEngine : InferenceClient, Closeable {
                 rawText = """{"t":"model not loaded","a":"done","ok":false,"msg":"load a gguf first","risk":"low"}"""
             )
         }
-        val wire = nativeComplete(h, prompt, gbnfGrammar, maxTokens)
+        val chatPrompt = wrapChatMl(prompt, appendEmptyThinkBlock)
+        val wire = nativeComplete(h, chatPrompt, gbnfGrammar, maxTokens)
         parseWireResult(wire)
     }
 
@@ -54,7 +64,12 @@ class LlamaEngine : InferenceClient, Closeable {
         if (h != 0L) nativeFree(h)
     }
 
-    private external fun nativeLoadModel(modelPath: String, nCtx: Int, nThreads: Int): Long
+    private external fun nativeLoadModel(
+        modelPath: String,
+        nativeLibDir: String,
+        nCtx: Int,
+        nThreads: Int
+    ): Long
     private external fun nativeSetThreads(handle: Long, nThreads: Int)
     private external fun nativeCancel(handle: Long)
     private external fun nativeComplete(handle: Long, prompt: String, grammar: String, maxTokens: Int): String
@@ -63,6 +78,24 @@ class LlamaEngine : InferenceClient, Closeable {
     companion object {
         init {
             runCatching { System.loadLibrary("veridroid_llama") }
+        }
+
+        /**
+         * Formats AgentController's prompt into Qwen3.5 ChatML.
+         * Putting `<think>\n\n</think>\n\n` at the assistant turn suppresses hidden thinking
+         * tokens on stock Qwen3.5-2B/4B so the GBNF grammar starts cleanly at `{`.
+         */
+        internal fun wrapChatMl(rawPrompt: String, emptyThinkBlock: Boolean): String {
+            val sysPrefix = AgentController.STATIC_SYSTEM_PREFIX
+            val userBody = rawPrompt.removePrefix(sysPrefix).trimStart()
+            val assistantStart = if (emptyThinkBlock) {
+                "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+            } else {
+                "<|im_start|>assistant\n"
+            }
+            return "<|im_start|>system\n$sysPrefix<|im_end|>\n" +
+                "<|im_start|>user\n$userBody<|im_end|>\n" +
+                assistantStart
         }
 
         internal fun parseWireResult(wire: String): InferenceOutput {
