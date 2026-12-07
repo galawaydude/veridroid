@@ -40,6 +40,7 @@ class AgentController(
     private val device: AgentDeviceBridge,
     private val verifier: PreTapVerifier = PreTapVerifier(),
     private val riskEngine: RiskEngine = RiskEngine(),
+    private val enableFastPathIntents: Boolean = true,
     private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
     @Volatile
@@ -67,10 +68,62 @@ class AgentController(
         val audit = mutableListOf<AuditEntry>()
 
         try {
+            // Fast-path <5ms deterministic Intent router for clear 1-shot intents (alarms, timers, settings, maps)
+            if (enableFastPathIntents) {
+                val fast = FastPathIntentRouter.tryMatch(task.userGoal)
+                if (fast != null) {
+                    val (intentAction, isTerminal) = fast
+                    val decision = riskEngine.evaluate(intentAction, null, "fastpath", task)
+                    if (decision.tier.level <= RiskTier.TIER_1_ANNOUNCE.level) {
+                        val t0 = clockMs()
+                        val res = device.executeIntent(intentAction.fn, intentAction.args)
+                        val elapsed = (clockMs() - t0).coerceAtLeast(0L)
+                        val entry = AuditEntry(
+                            timestampMs = clockMs(),
+                            taskId = task.taskId,
+                            stepIndex = 1,
+                            packageName = if (res is ExecutionResult.Ok) res.foregroundPkg else "fastpath",
+                            appVersionCode = -1L,
+                            actionSummary = "fastpath:${summarizeAction(intentAction)}",
+                            selectorResourceId = null,
+                            selectorRole = null,
+                            selectorLabel = null,
+                            selectorPath = null,
+                            riskTier = decision.tier.level,
+                            riskReasons = decision.reasons,
+                            humanApproved = null,
+                            resultTag = res.historyTag,
+                            resultDetail = res.toString(),
+                            prefillMs = 0L,
+                            decodeMs = elapsed
+                        )
+                        audit.add(entry)
+                        device.onAuditEntry(entry)
+                        if (res is ExecutionResult.Ok && isTerminal) {
+                            state = AgentState.IDLE
+                            return audit
+                        }
+                    }
+                }
+            }
+
             for (stepIdx in 1..task.maxSteps) {
                 if (state != AgentState.RUNNING) break
 
-                val screen = device.captureActiveScreen() ?: break
+                val screen = device.captureActiveScreen() ?: if (stepIdx == 1) {
+                    // Step 1 fallback when VeriDroid itself was just minimized: allows Intent/open_app planning immediately
+                    SerializedScreen(
+                        packageName = "none",
+                        windowTitle = "Launcher",
+                        windowId = -1,
+                        epoch = device.currentWindowEpoch,
+                        keyboardShown = false,
+                        elements = emptyList(),
+                        rendered = "<screen pkg=none win=\"Launcher\" kb=hidden>\n</screen>"
+                    )
+                } else {
+                    break
+                }
                 val grammar = DynamicGbnfGenerator.generate(
                     screen = screen,
                     allowedApps = task.allowedAppAliases

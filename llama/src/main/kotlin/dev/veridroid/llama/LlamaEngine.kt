@@ -24,7 +24,7 @@ class LlamaEngine(
     fun loadModel(
         modelPath: String,
         nativeLibDir: String = "",
-        contextSize: Int = 4096,
+        contextSize: Int = 2048,
         threads: Int = 4
     ): Boolean {
         close()

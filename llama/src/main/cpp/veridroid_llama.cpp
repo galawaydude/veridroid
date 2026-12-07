@@ -280,6 +280,10 @@ Java_dev_veridroid_llama_LlamaEngine_nativeComplete(
     int32_t n_gen = 0;
     llama_pos cur_pos = static_cast<llama_pos>(tokens.size());
     std::vector<llama_token> full_seq = tokens;
+    int32_t brace_depth = 0;
+    bool saw_open_brace = false;
+    bool in_string = false;
+    bool escape_next = false;
 
     for (int32_t step = 0; step < gen_limit; ++step) {
         if (session->cancel_requested.load(std::memory_order_relaxed)) {
@@ -296,12 +300,29 @@ Java_dev_veridroid_llama_LlamaEngine_nativeComplete(
         int32_t n_chars = llama_token_to_piece(session->vocab, tok, piece, sizeof(piece), 0, false);
         if (n_chars > 0) {
             generated.append(piece, static_cast<size_t>(n_chars));
+            for (int32_t ci = 0; ci < n_chars; ++ci) {
+                char c = piece[ci];
+                if (escape_next) {
+                    escape_next = false;
+                } else if (c == '\\' && in_string) {
+                    escape_next = true;
+                } else if (c == '"') {
+                    in_string = !in_string;
+                } else if (!in_string) {
+                    if (c == '{') {
+                        brace_depth++;
+                        saw_open_brace = true;
+                    } else if (c == '}') {
+                        brace_depth--;
+                    }
+                }
+            }
         }
         full_seq.push_back(tok);
         n_gen++;
 
-        // Single-line JSON action terminates immediately once balanced closing brace is emitted
-        if (!generated.empty() && generated.back() == '\n') {
+        // Stop immediately once the root JSON object closes (no wasted trailing decode tokens!)
+        if ((saw_open_brace && brace_depth <= 0) || (!generated.empty() && generated.back() == '\n')) {
             break;
         }
 
