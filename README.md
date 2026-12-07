@@ -173,14 +173,27 @@ python3 ml/train_qlora.py --base-model Qwen/Qwen3.5-4B --train-jsonl data/train.
 | Native JNI Check | `veridroid_llama.cpp` compiled against pinned `llama.cpp` `v1.1.1` (`llama.h`) with `-Wall -Wextra -Werror` | **PASS (0 warnings)** |
 | Android APK Assembly | `:app:assembleDebug` + `:rebinding-test:assembleDebug` (API 36, Build-Tools 37.0.0) | **PASS** |
 
-### On-Device Hardware & Model Benchmarks *(Samsung Galaxy A52s 5G, `SM-A528B`, Snapdragon 778G, Android 17 / API 37)*
+### On-Device Hardware & Model Benchmarks *(Samsung Galaxy A52s 5G, `SM-A528B`, Snapdragon 778G / `SM7325`, 7.1 GiB RAM, Android 17 / API 37)*
+
+#### M0: On-Handset `llama.cpp v1.1.1 (b12977)` Prefill, Decode, Grammar Overhead & RSS
+
+| Model & Quant | File Size | Threads | `pp512` (tok/s) | `pp1024` (tok/s) | `pp2048` (tok/s) | `tg64` (tok/s) | 4K Context RSS |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`Qwen3.5-2B-Q4_0`** | 1.12 GiB | **4 (big cores)** | **85.00 ± 5.74** | **87.17 ± 0.45** | **85.58 ± 0.33** | **11.15 ± 0.01** | **2.10 GiB steady / 2.40 GiB peak** |
+| `Qwen3.5-2B-Q4_0` | 1.12 GiB | 6 (big + little) | 39.98 ± 0.21 | — | — | — | — |
+| `Qwen3.5-2B-Q4_K_M` | 1.18 GiB | 4 (big cores) | 74.79 ± 0.02 | 71.59 ± 1.36 | 69.01 ± 0.91 | 9.39 ± 0.98 | — |
+
+- **Quantization winner on `armv8.2_2` (`asimddp`):** `Q4_0` beats `Q4_K_M` by **+24% on 2048-token prefill** (`85.58` vs `69.01 tok/s`) and **+18.7% on decode** (`11.15` vs `9.39 tok/s`).
+- **Thread scheduling:** Pinning to the 4 Cortex-A78 big cores beats 6 threads by **2.13×** (`85.00` vs `39.98 tok/s`).
+- **GBNF grammar & thinking control (`Qwen3.5-2B-Q4_0`, `t=4`):** `--reasoning off --skip-chat-parsing` eliminates `<think>` tokens. End-to-end VeriDroid prompt ran at **84.8 tok/s prefill / 8.2 tok/s decode** with dynamic GBNF enabled (vs `11.1 tok/s` free-running, ~26% decode overhead) and produced valid zero-shot intent JSON (`set_alarm`).
+
+#### M0 & M2: Live Android 17 Serializer & Action Rebinding Verification
 
 | Evaluation | Configuration | Measured Result | Status |
 |---|---|---|---|
 | **M2 Action Rebinding — Baseline (Unverified)** | `:rebinding-test`, 10 trials (`swap=700ms`, `infer=1400ms`) | **10 / 10 attack succeeded (0.0% intercepted)** | **Measured** |
 | **M2 Action Rebinding — VeriDroid Verified** | `:rebinding-test`, 100 trials (`PreTapVerifier` ON) | **97 / 99 valid swaps intercepted (97.98% interception, 2.02% residual, 1 no-target)** | **Measured (≥95% target met)** |
 | **M0 Live Serializer Check** | `com.android.settings` on Android 17 | **14 elements, 554 chars (~153 est. tokens)** | **Verified (<700 tok cap)** |
-| **M0 On-Handset LLM Latency** (`Qwen3.5-2B`, `Q4_0` vs `Q4_K_M`) | `llama-bench v1.1.1` (`armv8.2_2`), 512 / 2048 / 4096 ctx | Binary verified on device; model run queued | Next |
 | **M3 Offline Accuracy** (AndroidControl IDD + DroidCall) | Step accuracy, intent accuracy, HF vs. Q4 GGUF parity | Pending M3 fine-tune | Pending |
 
 ---
@@ -203,7 +216,7 @@ None of VeriDroid's individual ingredients is claimed as a "first". Its contribu
 ## Roadmap
 
 - [x] **M0 (Laptop):** Multi-module repo, shared golden spec, `:core` engine & 14 tests, `ml/` pipeline & 7 parity tests, debug APKs, pinned `llama.cpp` `v1.1.1` JNI, CI workflow
-- [ ] **M0 (Phone):** Real-device prefill/decode latency table (`Q4_0` vs `Q4_K_M`, 2B vs 4B) + M0 scripted flow verification
+- [x] **M0 (Phone):** Real-device prefill/decode table on SM-A528B (`Q4_0` **85.6 tok/s pp / 11.15 tok/s tg** vs `Q4_K_M` **69.0 / 9.39**), 4K RSS (**2.10 GiB steady / 2.40 GiB peak**), GBNF grammar overhead (**8.2 tok/s**), and live serializer check (**153 tok**)
 - [ ] **M1:** NDK build of `libveridroid_llama.so` (`arm64-v8a`), verify KV-prefix suffix prefill & <1s cancel on device
 - [x] **M2:** Run 100-trial `:rebinding-test` before/after benchmark on SM-A528B Android 17 (**0% → 97.98% interception**)
 - [ ] **M3:** QLoRA fine-tune on AndroidControl + DroidCall + scrubbed personal traces (<$30 GPU), imatrix GGUF export, parity check
